@@ -1,81 +1,40 @@
 import express from 'express';
 import cors from 'cors';
-import path from 'path';
+import path from 'node:path';
 import fetch from 'node-fetch';
-import { fileURLToPath } from 'url';
+import { fileURLToPath } from 'node:url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = Number(process.env.PORT || 10000);
 app.disable('x-powered-by');
 app.use(express.json({ limit: '1mb' }));
-app.use(cors({
-  origin: '*',
-  methods: ['GET', 'POST'],
-  allowedHeaders: ['Content-Type']
-}));
+app.use(cors({ origin: process.env.ALLOWED_ORIGIN || '*', methods: ['GET','POST'], allowedHeaders: ['Content-Type'] }));
 
-// ------------------------------
-// 1️⃣ API route
-// ------------------------------
 app.post('/api/ai', async (req, res) => {
-  const { prompt, targetLang } = req.body;
+  const prompt = String(req.body?.prompt || '').trim();
+  const targetLang = String(req.body?.targetLang || 'English').trim().slice(0,80);
   const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return res.status(500).json({ error: 'OpenAI API key not set' });
-
-  async function callOpenAI(model) {
+  if (!prompt || prompt.length > 12000) return res.status(400).json({ error: 'Enter a prompt under 12,000 characters.' });
+  if (!apiKey) return res.status(503).json({ error: 'OpenAI is not configured. Add OPENAI_API_KEY in Render Environment.' });
+  try {
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`
-      },
-      body: JSON.stringify({
-        model: model,
-        messages: [{ role: 'user', content: `Translate to ${targetLang}: ${prompt}` }]
-      })
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
+      body: JSON.stringify({ model: process.env.OPENAI_MODEL || 'gpt-4o-mini', messages: [{ role: 'user', content: 'Translate the following text into ' + targetLang + '. Preserve meaning and formatting. Return only the translation.\\n\\n' + prompt }] })
     });
-    return await response.json();
-  }
-
-  try {
-    let data;
-    try {
-      data = await callOpenAI('gpt-4');
-    } catch {
-      console.warn('GPT-4 failed, falling back to GPT-3.5-turbo');
-      data = await callOpenAI('gpt-3.5-turbo');
-    }
-    const translation = data.choices?.[0]?.message?.content || 'No translation returned';
-    res.json({ translation });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) return res.status(502).json({ error: data.error?.message || 'OpenAI request failed.' });
+    return res.json({ translation: data.choices?.[0]?.message?.content || 'No translation returned.' });
+  } catch (error) {
+    console.error('AI request failed:', error.message);
+    return res.status(502).json({ error: 'Unable to reach the AI provider.' });
   }
 });
 
-// ------------------------------
-// 2️⃣ Serve frontend on /dashboard
-// ------------------------------
 const frontendPath = path.join(__dirname, 'frontend');
 app.use('/dashboard', express.static(frontendPath));
-app.get('/dashboard/*', (req, res) => {
-  res.sendFile(path.join(frontendPath, 'index.html'));
-});
-
-// ------------------------------
-// 3️⃣ Redirect root / → /dashboard
-// ------------------------------
-app.get('/', (req, res) => res.redirect('/dashboard'));
-
-// ------------------------------
-// 4️⃣ Health check
-// ------------------------------
-app.get('/health', (req, res) => res.json({ status: 'ok' }));
-
-// ------------------------------
-// 5️⃣ Start server
-// ------------------------------
-const PORT = Number(process.env.PORT || 10000);
-app.listen(PORT, '0.0.0.0', () => console.log(`Running on port ${PORT}`));
+app.get('/dashboard/*', (_req, res) => res.sendFile(path.join(frontendPath, 'index.html')));
+app.get('/', (_req, res) => res.redirect('/dashboard'));
+app.get('/health', (_req, res) => res.json({ ok: true, app: 'AI Frontend SaaS V5' }));
+app.listen(PORT, '0.0.0.0', () => console.log('AI Frontend SaaS V5 listening on ' + PORT));
