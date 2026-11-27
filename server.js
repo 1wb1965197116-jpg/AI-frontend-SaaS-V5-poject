@@ -8,6 +8,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+const PORT = Number(process.env.PORT || 10000);
+app.disable('x-powered-by');
+app.use(express.json({ limit: '1mb' }));
 app.use(cors({
   origin: '*',
   methods: ['GET', 'POST'],
@@ -74,5 +77,5 @@ app.get('/health', (req, res) => res.json({ status: 'ok' }));
 // ------------------------------
 // 5️⃣ Start server
 // ------------------------------
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`✅ Running on port ${PORT}`));
+const PORT = Number(process.env.PORT || 10000);
+app.listen(PORT, '0.0.0.0', () => console.log(`Running on port ${PORT}`));
